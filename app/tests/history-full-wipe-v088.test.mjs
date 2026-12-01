@@ -68,8 +68,8 @@ test('o painel so usa a rota total apos confirmar duas vezes',()=>{
  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
  const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
  assert.match(html,/id="clearAllJobs"/);
- assert.match(js,/CONFIRMACAO FINAL: apagar TODOS os registros/);
- assert.doesNotMatch(js,/\bprompt\s*\(/);
+ assert.doesNotMatch(js,/prompt\s*\(/);
+ assert.match(js,/CONFIRMAÇÃO FINAL/);
  assert.match(js,/post\('\/api\/jobs\/wipe',\{confirm:'APAGAR TODO O HISTORICO'\}\)/);
  assert.match(js,/\$\('clearAllJobs'\)\.disabled=/);
 });

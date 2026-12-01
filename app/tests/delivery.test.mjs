@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {createDeliveryTracker} from '../src/delivery.mjs';
-import {WppConnectBridge} from '../src/wpp.mjs';
+import {WhatsAppBridge} from '../src/wa.mjs';
 import {setupDirs} from '../src/core.mjs';
 // Cada arquivo de teste roda em processo isolado no Node: preparar logs antes de shutdown().
 setupDirs();
@@ -35,13 +35,41 @@ test('cache de confirmação é limitado e pode ser limpo sem tocar credenciais'
  assert.equal(tracker.size(),2);assert.equal(tracker.get(group,'msg-0'),null);
  tracker.clear();assert.equal(tracker.size(),0);
 });
-test('WPPConnect: ACK de envio e confirmacao posterior',async()=>{
- const b=new WppConnectBridge('real');b.status='conectado';
- b.lastGroups=[{id:group,permission:'permitido'}];b.prepareImage=async()=>'/virtual/carga.png';
- b.client={sendImage:async()=>({id:'msg-001',ack:0})};
- const r=await b.send(group,'/virtual/carga.png','Texto');
- assert.equal(r.deliveryStatus,'aguardando_servidor');
- const update=b.deliveryTracker.observe(group,r.messageId,3);
- assert.equal(update.deliveryStatus,'entrega_dispositivo');
- await b.shutdown();assert.equal(b.getDeliveryStatus(group,r.messageId),null);
+test('Baileys: submissão, ACK atrasado, recebimento parcial e reinício',async()=>{
+ const sockets=[];
+ const fakeBaileys={
+  default:()=>{const sock={ev:new EventEmitter(),end:()=>{},groupFetchAllParticipating:async()=>({[group]:{subject:'Equipe'}}),
+   sendMessage:async()=>({key:{id:'msg-verify',remoteJid:group},status:1})};sockets.push(sock);return sock;},
+  useMultiFileAuthState:async()=>({state:{creds:{}},saveCreds:async()=>{}})
+ };
+ const events=[];
+ const bridge=new WhatsAppBridge('real',{baileys:fakeBaileys,pino:{default:()=>({})}});
+ bridge.onDeliveryUpdate=x=>events.push(x);
+ try{
+  await bridge.connect();bridge.status='conectado';await bridge.groups();
+  const r=await bridge.send(group,Buffer.from('mock-media'),'');
+  assert.equal(r.deliveryStatus,'aguardando_servidor');
+  sockets[0].ev.emit('messages.update',[{key:{id:'msg-verify',remoteJid:group,fromMe:true},update:{status:2}}]);
+  assert.equal(bridge.getDeliveryStatus(group,r.messageId).deliveryStatus,'confirmado_servidor');
+  sockets[0].ev.emit('message-receipt.update',[{key:{id:'msg-verify',remoteJid:group,fromMe:true},receipt:{receiptTimestamp:456}}]);
+  assert.equal(bridge.getDeliveryStatus(group,r.messageId).deliveryStatus,'entrega_dispositivo');
+  sockets[0].ev.emit('messages.update',[{key:{id:'msg-verify',remoteJid:group,fromMe:false},update:{status:4}}]);
+  assert.equal(bridge.getDeliveryStatus(group,r.messageId).deliveryStatus,'entrega_dispositivo','Ignora status de terceiros');
+  assert.deepEqual(events.map(x=>x.deliveryCode),[1,2,3]);
+  await bridge.connect({restart:true});assert.equal(bridge.getDeliveryStatus(group,'msg-verify'),null);
+  sockets[0].ev.emit('messages.update',[{key:{id:'msg-verify',remoteJid:group,fromMe:true},update:{status:4}}]);
+  assert.equal(bridge.getDeliveryStatus(group,'msg-verify'),null,'ACK de socket antigo é ignorado');
+ }finally{await bridge.shutdown();}
+});
+test('ACK chega antes de sendMessage resolver e não pode voltar a pendente',async()=>{
+ let sock;
+ const mock={default:()=>{sock={ev:new EventEmitter(),end:()=>{},groupFetchAllParticipating:async()=>({[group]:{subject:'Equipe'}}),
+  sendMessage:async()=>{sock.ev.emit('messages.update',[{key:{id:'early',remoteJid:group,fromMe:true},update:{status:2}}]);return {key:{id:'early'},status:1};}};return sock;},
+  useMultiFileAuthState:async()=>({state:{creds:{}},saveCreds:async()=>{}})};
+ const bridge=new WhatsAppBridge('real',{baileys:mock,pino:{default:()=>({})}});
+ try{await bridge.connect();bridge.status='conectado';await bridge.groups();
+  const result=await bridge.send(group,Buffer.from('media'),'');
+  assert.equal(result.deliveryStatus,'confirmado_servidor');
+  assert.equal(bridge.getDeliveryStatus(group,'early').deliveryCode,2);
+ }finally{await bridge.shutdown();}
 });

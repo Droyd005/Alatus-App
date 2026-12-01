@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {APP_PORT, ROOT, DIR, DATA, setupDirs, loadJson, saveJson, audit, fail, imageUpload,validateSend,getProfile,persistProfile} from './src/core.mjs';
 import {recognizeImage} from './src/ocr.mjs';
-import {WppConnectBridge} from './src/wpp.mjs';
+import {WhatsAppBridge} from './src/wa.mjs';
 import {processPublicationQueue} from './src/queue.mjs';
 import {enqueueItem, recoverOutbox, batchSnapshot, clearCompleted, prepareRepeat, REPEATABLE_STATUSES, activeGroupIds} from './src/outbox.mjs';
 import {newSchedule,changeSchedule,scheduleDue,reschedule,pauseSchedule} from './src/scheduler.mjs';
@@ -18,9 +18,7 @@ const desktopToken=process.env.ALATUS_DESKTOP_TOKEN||'';
 // Sem pausa fixa entre grupos; cada tentativa espera a anterior terminar.
 let serverShuttingDown=false;
 setupDirs();
-// WPPConnect e o unico provedor ativo. Sessao Baileys anterior fica preservada
-// no diretorio de dados apenas para rollback de versao por GitHub Release.
-const bridge=new WppConnectBridge(mode);
+const bridge=new WhatsAppBridge(mode);
 const images=loadJson(DATA.images,[]), jobs=loadJson(DATA.jobs,[]), outbox=loadJson(DATA.outbox,[]);
 const clearedRequestIds=new Set(loadJson(DATA.clearedRequestIds,[]));
 if(recoverOutbox(outbox))saveJson(DATA.outbox,outbox);
@@ -34,14 +32,6 @@ let autoSchedule=newSchedule(loadJson(scheduleFile,{}));
 function saveSchedule(){saveJson(scheduleFile,autoSchedule);}
 // Reabrir o aplicativo nunca dispara uma rodada pendente de horario anterior.
 if(autoSchedule.enabled)saveSchedule();
-// Migracao v0.8.9: o primeiro uso de WPPConnect nunca herda uma programacao
-// criada com outra sessao. Reative somente apos escanear QR e conferir os grupos.
-const migrationFlag=path.join(DIR.data,'wppconnect-only-v089.json');
-if(!fs.existsSync(migrationFlag)){
- if(autoSchedule.enabled){autoSchedule=pauseSchedule(autoSchedule,'Migracao para WPPConnect: valide a nova sessao e reative manualmente.');saveSchedule();}
- saveJson(migrationFlag,{provider:'wppconnect',migratedAt:new Date().toISOString()});
- audit('wppconnect_migracao_efetuada',{schedulePaused:!autoSchedule.enabled});
-}
 let scheduleTickActive=false,autoTimer=null,previousAutomaticWasRecovery=false;
 // Atualizacoes de ACK chegam em rajadas. Persistir uma unica vez por janela evita travar o envio.
 let deliveryWriteTimer=null;
@@ -75,7 +65,7 @@ function reconcileJobReceipts(job){
  }
  return changed;
 }
-function handleDeliveryUpdate(receipt){
+bridge.onDeliveryUpdate=receipt=>{
  let changed=false;
  for(const job of jobs){
   const result=job.results?.find(x=>x.groupId===receipt.groupId&&x.messageId===receipt.messageId);
@@ -93,9 +83,8 @@ function handleDeliveryUpdate(receipt){
   // Conservar a tentativa submetida no historico; ela permanece registrada como falha no ACK.
   audit('whatsapp_confirmacao',{jobId:job.id,groupId:receipt.groupId,status:receipt.deliveryStatus,delayMs:result.confirmationDelayMs});
  }
-  if(changed)persistDeliveryUpdates(receipt.deliveryStatus==='falhou');
-}
-bridge.onDeliveryUpdate=handleDeliveryUpdate;
+ if(changed)persistDeliveryUpdates(receipt.deliveryStatus==='falhou');
+};
 const HEADERS={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"};
 function json(res,code,data,more={}){res.writeHead(code,{...HEADERS,'Content-Type':'application/json; charset=utf-8',...more});res.end(JSON.stringify(data));}
 function text(res,code,data,mime='text/plain; charset=utf-8'){res.writeHead(code,{...HEADERS,'Content-Type':mime});res.end(data);}
@@ -319,7 +308,7 @@ async function request(req,res){
   }
   if(req.method==='GET'&&pathname==='/api/profile')return json(res,200,{profile:getProfile()});
   if(req.method==='POST'&&pathname==='/api/profile'){if(busy||startingOutbox)throw fail(409,'Não altere o perfil enquanto houver envio em andamento.');const b=await body(req,3000);return json(res,200,{profile:persistProfile(b)});}
-     if(req.method==='GET'&&pathname==='/api/status')return json(res,200,{...bridge.publicStatus(),provider:'wppconnect',imageCount:images.length,jobCount:jobs.length,activeJobId,activeBatchId,uncertainSendBlock});
+  if(req.method==='GET'&&pathname==='/api/status')return json(res,200,{...bridge.publicStatus(),imageCount:images.length,jobCount:jobs.length,activeJobId,activeBatchId,uncertainSendBlock});
   if(req.method==='GET'&&pathname==='/api/images')return json(res,200,{images:images.slice(-30).reverse().map(({file,...x})=>x)});
   if(req.method==='GET'&&pathname.startsWith('/api/image/')){
    const image=imageRecord(pathname.split('/').pop());
@@ -527,7 +516,7 @@ server.listen(port,host,()=>{
  if(mode==='simulacao')console.log('MODO TESTE: Nenhuma mensagem será enviada ao WhatsApp.');
  if(mode==='real'){
   console.log('MODO REAL: envio manual ou programado com ativacao explicita; revise destinatarios.');
-     if(bridge.hasSavedSession()) {
+  if(fs.existsSync(path.join(DIR.session,'creds.json'))) {
    console.log('Sessão encontrada: iniciando reconexão sem enviar mensagens.');
    bridge.connect().catch(e=>console.error('Reconexão não concluída:',e.message));
   }

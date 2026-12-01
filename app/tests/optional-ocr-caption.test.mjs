@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {validateSend} from '../src/core.mjs';
-import {WppConnectBridge} from '../src/wpp.mjs';
+import {WhatsAppBridge} from '../src/wa.mjs';
 
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
@@ -32,15 +32,15 @@ test('interface utiliza OCR automático com peso opcional e sem interruptores',(
  assert.match(js,/\$\('weight'\)\.value=d\.weight\|\|''/);
 });
 
-test('WPPConnect envia imagem com legenda opcional',async()=>{
- const sent=[];
- const bridge=new WppConnectBridge('real');bridge.status='conectado';
- bridge.lastGroups=[{id:'grupo@g.us',permission:'permitido'}];
- bridge.prepareImage=async()=>'/teste/imagem.png';
- bridge.client={sendImage:async(...args)=>{sent.push(args);return {id:'msg-'+sent.length,ack:0};}};
- await bridge.send('grupo@g.us','/teste/imagem.png','');
- await bridge.send('grupo@g.us','/teste/imagem.png','Legenda');
- assert.equal(sent[0][3],'');assert.equal(sent[1][3],'Legenda');
+test('Baileys omite caption ao enviar imagem sem texto',async()=>{
+ let payload;
+ const bridge=new WhatsAppBridge('real');
+ bridge.status='conectado';bridge.lastGroups=[{id:'grupo@g.us'}];
+ bridge.socket={sendMessage:async(_gid,content)=>{payload=content;return {key:{id:'msg-teste'}};}};
+ await bridge.send('grupo@g.us',Buffer.from('fake-image'),'');
+ assert.equal(Object.hasOwn(payload,'caption'),false);assert.ok(Buffer.isBuffer(payload.image));
+ await bridge.send('grupo@g.us',Buffer.from('fake-image'),'Legenda');
+ assert.equal(payload.caption,'Legenda');
 });
 
 test('OCR incompleto não bloqueia o envio sem legenda',()=>{

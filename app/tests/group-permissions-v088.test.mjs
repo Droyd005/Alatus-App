@@ -7,8 +7,7 @@ const home=mkdtempSync(path.join(os.tmpdir(),'alatus-permission-'));
 process.env.ALATUS_HOME=home;
 const {setupDirs}=await import('../src/core.mjs');
 setupDirs();
-const {groupPostingPermission}=await import('../src/group-permissions.mjs');
-const {WppConnectBridge}=await import('../src/wpp.mjs');
+const {groupPostingPermission,WhatsAppBridge}=await import('../src/wa.mjs');
 const {processPublicationQueue}=await import('../src/queue.mjs');
 test.after(()=>rmSync(home,{recursive:true,force:true}));
 const self=['5511999999999:4@s.whatsapp.net'];
@@ -24,14 +23,15 @@ test('identidade LID ambigua nao causa falso bloqueio de grupo',()=>{
  assert.equal(groupPostingPermission({announce:true,participants:[{id:'1234567890@lid',admin:null}]},self).status,'desconhecido');
  assert.equal(groupPostingPermission({announce:true,participants:[{id:'1234567890@lid',admin:null}]},['1234567890@lid']).status,'sem_permissao');
 });
-test('grupo restrito e rejeitado antes de enviar; grupo permitido continua',async()=>{
- const bridge=new WppConnectBridge('real');bridge.status='conectado';
- bridge.lastGroups=[{id:'bloqueado@g.us',permission:'sem_permissao'},{id:'livre@g.us',permission:'permitido'}];
- bridge.prepareImage=async()=>'/virtual/carga.png';const sent=[];
- bridge.client={sendImage:async id=>{sent.push(id);return {id:'msg-'+id,ack:0};}};
- await assert.rejects(bridge.send('bloqueado@g.us','/virtual/carga.png','Texto'),e=>e.notSubmitted===true&&e.skipGroup===true);
- const result=await bridge.send('livre@g.us','/virtual/carga.png','Texto');
- assert.equal(result.messageId,'msg-livre@g.us');assert.deepEqual(sent,['livre@g.us']);
+test('grupo restrito e rejeitado antes do sendMessage; outro grupo funciona',async()=>{
+ const b=new WhatsAppBridge('real');b.status='conectado';
+ let sent=[];b.socket={user:{id:self[0]},sendMessage:async(id)=>{sent.push(id);return {key:{id:'msg-'+id}};}};
+ b.lastGroups=[{id:'bloqueado@g.us'},{id:'livre@g.us'}];
+ b.groupMetadata.set('bloqueado@g.us',{metadata:group(null),time:Date.now()});
+ b.groupMetadata.set('livre@g.us',{metadata:group(null,false),time:Date.now()});
+ await assert.rejects(b.send('bloqueado@g.us',Buffer.from('img'),'Texto'),e=>e.notSubmitted===true&&e.skipGroup===true);
+ const ok=await b.send('livre@g.us',Buffer.from('img'),'Texto');
+ assert.equal(ok.messageId,'msg-livre@g.us');assert.deepEqual(sent,['livre@g.us']);
 });
 test('fila automatica com bloqueado no meio continua sem repetir grupo proibido',async()=>{
  const ids=Array.from({length:60},(_,i)=>`g-${i}@g.us`);
@@ -72,16 +72,14 @@ test('falha incerta generica ou timeout continua bloqueando para evitar duplicac
   assert.equal(outcome.canContinue,false);assert.equal(n,1);
  }
 });
-test('listagem WPPConnect marca grupos restritos e conserva administradores',async()=>{
- const b=new WppConnectBridge('real');b.status='conectado';
- const selfWpp='5511999999999@c.us';
- const g=(admin,announce=true)=>({announce,participants:[{id:selfWpp,admin}]});
- b.client={getWid:async()=>selfWpp,getAllGroups:async()=>[
-  {id:'restringido@g.us',name:'Somente admin',groupMetadata:g(null)},
-  {id:'aberto@g.us',name:'Todos',groupMetadata:g(null,false)},
-  {id:'admin@g.us',name:'Sou admin',groupMetadata:g('admin')},
-  {id:'sem-match@g.us',name:'LID desconhecido',groupMetadata:{announce:true,participants:[{id:'888777@lid',admin:null}]}}
- ]};
+test('listagem real marca grupos restritos e conserva grupos de administradores',async()=>{
+ const b=new WhatsAppBridge('real');b.status='conectado';
+ b.socket={user:{id:self[0]},groupFetchAllParticipating:async()=>({
+  'restringido@g.us':{subject:'Somente admin',...group(null)},
+  'aberto@g.us':{subject:'Todos',...group(null,false)},
+  'admin@g.us':{subject:'Sou admin',...group('admin')},
+  'sem-match@g.us':{subject:'LID desconhecido',announce:true,participants:[{id:'888777@lid',admin:null}]}
+ })};
  const groups=await b.groups();
  assert.equal(groups.find(x=>x.id==='restringido@g.us').permission,'sem_permissao');
  assert.equal(groups.find(x=>x.id==='aberto@g.us').permission,'permitido');

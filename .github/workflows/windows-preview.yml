@@ -25,13 +25,11 @@ jobs:
           if ('${{ github.ref_name }}' -ne "v$v") { throw '[REL-01] A tag nao corresponde a versao do aplicativo.' }
       - name: Instalar backend
         shell: pwsh
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm install --prefix app --omit=dev --no-audit --no-fund
       - name: Validar dependencias
         shell: pwsh
         run: |
-          if (-not (Test-Path 'app/node_modules/@wppconnect-team/wppconnect/package.json')) { throw '[CI-WPP-01] WPPConnect ausente.' }
+          if (-not (Test-Path 'app/node_modules/baileys/package.json')) { throw '[CI-D00] Baileys ausente.' }
           if (-not (Test-Path 'app/node_modules/tesseract.js/package.json')) { throw '[CI-D00] Tesseract ausente.' }
           if (-not (Test-Path 'app/node_modules/sharp/package.json')) { throw '[CI-D00] Sharp ausente.' }
       - name: Instalar dependencias desktop
@@ -69,14 +67,14 @@ jobs:
           if ($body -notmatch [regex]::Escape("version: $v")) { throw '[REL-04] Versao do latest.yml divergente.' }
           if ($body -notlike "*$($inst[0].Name)*") { throw '[REL-05] Instalador nao consta no manifesto.' }
           $backend = 'dist/instalador/win-unpacked/resources/backend'
-          foreach ($file in @('server.mjs','node_modules/@wppconnect-team/wppconnect/package.json','node_modules/tesseract.js/package.json')) {
+          foreach ($file in @('server.mjs','node_modules/baileys/package.json','node_modules/tesseract.js/package.json')) {
             if (-not (Test-Path "$backend/$file")) { throw "[CI-D03] Arquivo ausente no pacote: $file" }
           }
           if (-not (Test-Path 'dist/instalador/win-unpacked/resources/app-update.yml')) { throw '[REL-06] Configuracao de atualizacoes ausente.' }
           Write-Host "Instalador validado: $($inst[0].Name)"
       - uses: actions/upload-artifact@v4
         with:
-          name: ALATUS-Desktop-v0.8.9-TESTE
+          name: ALATUS-Desktop-v0.8.10-TESTE
           path: |
             dist/instalador/ALATUS-Instalador-*.exe
             dist/instalador/latest.yml

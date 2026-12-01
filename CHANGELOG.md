@@ -1,5 +1,20 @@
 # Histórico de alterações | ALATUS Publicador de Fretes
 
+## [0.8.10] - 2026-12-01
+
+### Recuperação de estabilidade
+- Restaurado integralmente o motor de envio Baileys e fila da v0.8.8, que foi a versão mais estável nos testes reais relatados pelo operador.
+- Removidos do código ativo WPPConnect, Chromium e testes exclusivos da v0.8.9. O código e as tags históricos permanecem no Git.
+- Tratamento pontual do erro de conexão 405: tenta inicialmente o protocolo da v0.8.8 e, somente diante de rejeição, consulta a revisão atual do WhatsApp Web e faz uma única tentativa de recuperação.
+- Preserva credenciais, sessão, fila e backups; não faz logout automático nem tenta reenviar destinos incertos.
+- Corrigida a confirmação do botão Apagar TODO o histórico: duas confirmações `confirm()` compatíveis com Electron, sem `prompt()`.
+- Inclusos testes de regressão de protocolo e confirmação; rollback pode ser feito por uma tag estável.
+
+### Limitações
+- Testes locais não substituem a validação real de conexão com o WhatsApp; provedores não oficiais podem falhar diante de mudanças da plataforma.
+- A sessão WPPConnect da 0.8.9 não é importada para Baileys; o QR pode ser solicitado, enquanto os backups anteriores permanecem intactos.
+- A revisão Web mais recente pode, em situações específicas, ser incompatível com a versão instalada do Baileys. Se houver nova recusa, o aplicativo para e fornece diagnóstico, sem loops intermináveis.
+
 ## [0.8.9] - 2026-12-01
 
 ### Adicionado
