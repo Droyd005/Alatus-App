@@ -1,6 +1,22 @@
 # Histórico de alterações | ALATUS Publicador de Fretes
 
-## [0.8.8] - 2026-11-20
+## [0.8.9] - 2026-12-01
+
+### Adicionado
+- Provedor opcional **WPPConnect 2.4.7** com Chrome/Edge, QR Code, grupos e imagens com legendas; Baileys mantido como escolha alternativa.
+- Seletor de provedor no painel e persistencia por instalacao. Mudanca pausa o agendamento, limpa a lista de grupos da interface e exige nova conexao e validacao.
+- Sessao Chromium e tokens WPPConnect separados dos arquivos do Baileys; QR e credenciais nunca sao publicados no Git.
+- Testes de simulacao com mock de navegador, eventos de ACK, limites de permissao, envio de imagem, troca de provedor e persistencia.
+
+### Corrigido
+- Botao **Apagar TODO o historico** passa a usar duas confirmacoes nativas (`confirm()`), sem `prompt()` que nao funciona no Electron.
+- Documentacao e guia de diagnostico para conexao WPPConnect, incluido requisito de Chrome/Edge.
+
+### Atencao
+- A integracao WPPConnect ainda requer teste de pareamento e envio REAL no Windows; 117 testes locais com mock/simulacao nao provam estabilidade na plataforma.
+- Provedores nao oficiais podem sofrer restricoes do WhatsApp. Nunca alternar de provedor e reenviar automaticamente mensagens com resultado incerto.
+
+## [0.8.8] - 2026-11-27
 
 ### Adicionado
 - Identificação de grupos onde somente administradores podem publicar. Grupos comprovadamente restritos ficam indisponíveis para seleção e são ignorados na fila.
@@ -10,7 +26,7 @@
 - Ferramenta `RECUPERAR_VERSAO.ps1` e `docs/ROLLBACK.md`: recuperação a partir de uma tag estável como um novo release, com versão superior e sem reescrever a história do Git.
 
 ### Mantido
-- **Versão 0.8.8**: os novos recursos foram incorporados ao pacote ainda não publicado, sem criar v0.8.9.
+- **Versão 0.8.8** publicada em 27/11/2026, preservada por tag e Release.
 - A limpeza antiga continua disponível, preservando os registros sob revisão.
 - O changelog do projeto é mantido e incrementado a cada release.
 - A limpeza total não apaga auditoria técnica em `logs/events.ndjson` nem o controle de tentativas anteriores; os dados continuam locais.

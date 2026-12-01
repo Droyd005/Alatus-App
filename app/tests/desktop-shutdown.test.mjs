@@ -27,6 +27,6 @@ test('D05: endpoint privado encerra servidor e não remove sessão',async()=>{
   for(let i=0;i<70&&service.exitCode===null;i++)await delay(80);
   assert.equal(service.exitCode,0);
   assert.equal(existsSync(path.join(root,'logs','events.ndjson')),true);
-  assert.match(readFileSync(path.join(root,'logs','events.ndjson'),'utf8'),/whatsapp_desconectado_ao_fechar/);
+  assert.match(readFileSync(path.join(root,'logs','events.ndjson'),'utf8'),/wppconnect_desconectado_ao_fechar/);
  }finally{if(service.exitCode===null)service.kill();rmSync(root,{recursive:true,force:true});}
 });

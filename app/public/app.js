@@ -229,7 +229,7 @@ function selectedGroups(){return [...$('groups').querySelectorAll('input:checked
 function toggleAllGroups(checked){for(const input of $('groups').querySelectorAll('input[type=checkbox]'))if(!input.disabled)input.checked=checked;updateSelectedCount();}
 async function updateStatus(){try{const s=await api('/api/status');setMode(s.mode);
  const labels={conectado:'WhatsApp conectado.',aguardando_qr:'Escaneie o QR em Dispositivos conectados no WhatsApp.',finalizando_pareamento:'QR lido. Finalizando pareamento automaticamente, não escaneie novamente.',reconectando:'Reconectando automaticamente…',reiniciando:'Reiniciando conexão…',conectando:'Conectando ao WhatsApp…',sessao_encerrada:'Sessão inválida. Clique em Trocar número / novo QR para conectar outra conta.',erro:'Falha na conexão. Reinicie ou veja o diagnóstico.',desconectado:'WhatsApp desconectado.'};
- $('waStatus').textContent=s.mode==='simulacao'?'SIMULAÇÃO: nenhum WhatsApp conectado. Use os grupos de teste.':(labels[s.status]||`Estado: ${s.status}.`)+(s.connectedNumber?' Número conectado: '+s.connectedNumber+'.':'')+(s.lastError?' '+s.lastError:'');
+   $('waStatus').textContent=s.mode==='simulacao'?'SIMULAÇÃO: nenhum WhatsApp conectado. Use os grupos de teste.':(labels[s.status]||`Estado: ${s.status}.`)+(s.connectedNumber?' Número conectado: '+s.connectedNumber+'.':'')+(s.lastError?' '+s.lastError:'');
  $('qr').classList.toggle('hidden',!s.qr);if(s.qr)$('qr').src=s.qr;
  $('connect').disabled=s.mode==='simulacao'||s.status==='conectado'||s.status==='aguardando_qr'||s.status==='conectando'||s.status==='finalizando_pareamento'||s.status==='reconectando';
  $('reconnect').disabled=s.mode==='simulacao'||!!s.activeJobId;
@@ -302,7 +302,7 @@ $('cancelSend').addEventListener('click',async()=>{if(!activeJobId)return;try{aw
 $('clearAllJobs').addEventListener('click',async()=>{
  if(activeBatchId||activeJobId||isBusy){message('historyStatus','Aguarde o término dos envios antes de apagar todo o histórico.','warning');return;}
  if(!confirm('ATENÇÃO: apagar TODOS os registros do histórico, inclusive os que estão em revisão e com envio incerto?\n\nEsta operação não pode ser desfeita pelo aplicativo. A fila salva, as imagens e a sessão WhatsApp NÃO serão apagadas.'))return;
- if(prompt('Confirme a limpeza total digitando APAGAR:','')!=='APAGAR'){
+ if(!confirm('CONFIRMACAO FINAL: apagar TODOS os registros do historico? Esta acao nao pode ser desfeita.')){
   message('historyStatus','Limpeza total cancelada: confirmação incorreta.','warning');return;
  }
  $('clearAllJobs').disabled=true;

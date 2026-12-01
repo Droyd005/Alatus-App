@@ -40,3 +40,6 @@ git ls-remote --tags https://github.com/Droyd005/Alatus-App.git
 ```
 
 Ou consulte a lista de tags: <https://github.com/Droyd005/Alatus-App/tags>
+
+## Exemplo após a v0.8.9
+Se o WPPConnect apresentar problemas, recupere o codigo da tag `v0.8.8` como uma nova versao superior, por exemplo `v0.8.10`, usando `RECUPERAR_VERSAO.ps1` e a documentacao desta pagina. A interface v0.8.9 nao possui seletor de provedor. O rollback nao apaga os dados WPPConnect nem restaura historicos ja apagados.
