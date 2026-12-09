@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {EventEmitter} from 'node:events';
 import {WhatsAppBridge,connectionPlan,disconnectDiagnostic} from '../src/wa.mjs';
+import {setupDirs} from '../src/core.mjs';
 
 test('dependencia exata 7.0.2 e guarda no GitHub Actions',()=>{
  const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
@@ -24,6 +25,7 @@ test('erro 500 distingue ACK sem incluir texto privado no diagnostico',()=>{
  assert.equal(connectionPlan(500,0).retry,false);
 });
 test('queda 500 mede tempo e nao reinicia nem elimina credenciais',async()=>{
+ setupDirs();
  let sock;
  const bridge=new WhatsAppBridge('real',{baileys:{default:()=>{sock={ev:new EventEmitter(),end:()=>{}};return sock;},useMultiFileAuthState:async()=>({state:{creds:{keep:true}},saveCreds:async()=>{}})},pino:{default:()=>({})}});
  await bridge.connect();sock.ev.emit('connection.update',{connection:'open'});bridge.connectedSince=Date.now()-3000;
