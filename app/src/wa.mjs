@@ -26,6 +26,17 @@ export function groupPostingPermission(metadata,identity=[]){
  return admin?{status:'permitido',reason:'administrador'}:
   {status:'sem_permissao',reason:'somente_administradores'};
 }
+// Baileys 7.0.2 inclui o ACK de <status> que causava quedas apos ~50 minutos.
+// Classificacao segura: nao gravar o conteudo recebido do WhatsApp.
+export function disconnectDiagnostic(code,error){
+ if(Number(code)===500){
+  const message=typeof error?.message==='string'?error.message:'';
+  return /stream errored\s*\(ack\)/i.test(message)?'stream_ack':'erro_500_indeterminado';
+ }
+ if(Number(code)===405)return 'versao_web_rejeitada';
+ if(Number(code)===401)return 'sessao_removida';
+ return 'outro';
+}
 const RETRY_DELAYS = [1200, 2500, 5000, 10000, 20000];
 function phoneFromJid(jid){
  const value=String(jid||'');
@@ -57,10 +68,11 @@ export class WhatsAppBridge {
   this.retryTimer=null;this.credentialFlush=Promise.resolve();
    this.lastDisconnectCode=null;this.dependencies=dependencies;
    this.forceLiveWebVersion=false;
+   this.connectedSince=null;this.lastDisconnectDetail=null;this.lastConnectionDurationMs=null;
   this.shuttingDown=false;this.groupMetadata=new Map();this.mediaCache=createMediaUploadCache();
    this.onDeliveryUpdate=null;this.deliveryTracker=createDeliveryTracker({onChange:value=>this.onDeliveryUpdate?.(value)});
  }
- publicStatus() {return {mode:this.mode,status:this.status,qr:this.qr,qrCreatedAt:this.qrCreatedAt,lastError:this.lastError,connected:this.status==='conectado',connectedNumber:this.status==='conectado'?phoneFromJid(this.socket?.user?.id):null,groupsLoaded:this.lastGroups.length,reconnectAttempt:this.retries,lastDisconnectCode:this.lastDisconnectCode};}
+ publicStatus() {return {mode:this.mode,status:this.status,qr:this.qr,qrCreatedAt:this.qrCreatedAt,lastError:this.lastError,connected:this.status==='conectado',connectedNumber:this.status==='conectado'?phoneFromJid(this.socket?.user?.id):null,groupsLoaded:this.lastGroups.length,reconnectAttempt:this.retries,lastDisconnectCode:this.lastDisconnectCode,lastDisconnectDetail:this.lastDisconnectDetail,lastConnectionDurationMs:this.lastConnectionDurationMs};}
  _clearTimer() {if(this.retryTimer!==null){clearTimeout(this.retryTimer);this.retryTimer=null;}}
  _closeSocket() {
   const previous=this.socket;this.socket=null;this.mediaCache.clear();this.deliveryTracker.clear();
@@ -162,19 +174,23 @@ export class WhatsAppBridge {
   if(isNewLogin){this.status='finalizando_pareamento';this.qr=null;this.qrCreatedAt=null;audit('whatsapp_qr_lido');}
   if(connection==='open'){
    this._clearTimer();this.status='conectado';this.qr=null;this.qrCreatedAt=null;
-   this.lastError=null;this.retries=0;this.lastDisconnectCode=null;audit('whatsapp_conectado');
+   this.lastError=null;this.retries=0;this.lastDisconnectCode=null;this.lastDisconnectDetail=null;
+    this.connectedSince=Date.now();audit('whatsapp_conectado');
   }
   if(connection==='close'){
    this.socket=null;this.qr=null;this.qrCreatedAt=null;this.lastGroups=[];this.groupMetadata.clear();this.mediaCache.clear();this.deliveryTracker.clear();
    const code=lastDisconnect?.error?.output?.statusCode??null;
     this.lastDisconnectCode=code;
+    this.lastDisconnectDetail=disconnectDiagnostic(code,lastDisconnect?.error);
+    this.lastConnectionDurationMs=this.connectedSince==null?null:Math.max(0,Date.now()-this.connectedSince);
+    this.connectedSince=null;
     // Primeira recusa 405: tentar versao Web atual, sem limpar o login ou gerar novo QR a forca.
     if(Number(code)===405&&!this.forceLiveWebVersion){this.forceLiveWebVersion=true;this.retries=0;}
     const plan=connectionPlan(code,this.retries);
-   audit('whatsapp_desconectado',{code,reason:plan.reason,retries:this.retries});
+   audit('whatsapp_desconectado',{code,reason:plan.reason,retries:this.retries,detail:this.lastDisconnectDetail,connectionDurationMs:this.lastConnectionDurationMs});
    if(!plan.retry){
     this.status=plan.reason==='logged_out'?'sessao_encerrada':'erro';
-     this.lastError=plan.reason==='logged_out'?'Sessão expirada ou removida (401). Para novo QR, use Redefinir sessão.':Number(code)===405?'WhatsApp recusou a identificacao Web (405) mesmo apos atualizar a versao. Confira os logs; a sessao foi preservada.':`Conexão encerrada (${code??'sem código'}). Reinicie pelo botão; consulte o diagnóstico R03.`;
+     this.lastError=plan.reason==='logged_out'?'Sessão expirada ou removida (401). Para novo QR, use Redefinir sessão.':Number(code)===405?'WhatsApp recusou a identificacao Web (405) mesmo apos atualizar a versao. Confira os logs; a sessao foi preservada.':Number(code)===500?'Conexão encerrada (500). Diagnóstico: '+this.lastDisconnectDetail+'. Consulte o log; sessão preservada.':`Conexão encerrada (${code??'sem código'}). Reinicie pelo botão; consulte o diagnóstico R03.`;
     return;
    }
    this.retries++;
@@ -200,7 +216,7 @@ export class WhatsAppBridge {
   const backup=path.join(DIR.data,'session-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+process.pid);
   if(fs.existsSync(DIR.session))fs.renameSync(DIR.session,backup);
   fs.mkdirSync(DIR.session,{recursive:true});
-  this.retries=0;this.lastGroups=[];this.groupMetadata.clear();this.lastDisconnectCode=null;this.qr=null;this.qrCreatedAt=null;this.lastError=null;this.status='desconectado';
+  this.retries=0;this.lastGroups=[];this.groupMetadata.clear();this.lastDisconnectCode=null;this.lastDisconnectDetail=null;this.lastConnectionDurationMs=null;this.connectedSince=null;this.qr=null;this.qrCreatedAt=null;this.lastError=null;this.status='desconectado';
   audit('whatsapp_sessao_redefinida',{backupCreated:fs.existsSync(backup)});
   return this.connect();
  }

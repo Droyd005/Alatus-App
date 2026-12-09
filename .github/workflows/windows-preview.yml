@@ -32,6 +32,20 @@ jobs:
           if (-not (Test-Path 'app/node_modules/baileys/package.json')) { throw '[CI-D00] Baileys ausente.' }
           if (-not (Test-Path 'app/node_modules/tesseract.js/package.json')) { throw '[CI-D00] Tesseract ausente.' }
           if (-not (Test-Path 'app/node_modules/sharp/package.json')) { throw '[CI-D00] Sharp ausente.' }
+      - name: Garantir Baileys 7.0.2 e handler de ACK de status
+        shell: pwsh
+        run: |
+          @'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const base = path.resolve('app/node_modules/baileys');
+          const pkg = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8'));
+          if (pkg.version !== '7.0.2') throw Error('ACK-01: versao Baileys inesperada: '+pkg.version);
+          const source = path.join(base, 'lib/Socket/messages-recv.js');
+          if (!fs.existsSync(source)) throw Error('ACK-02: handler de mensagens do Baileys nao encontrado');
+          if (!fs.readFileSync(source, 'utf8').includes('CB:status')) throw Error('ACK-03: dependencia sem handler para status ACK');
+          console.log('Baileys 7.0.2: handler CB:status presente.');
+          '@ | node
       - name: Instalar dependencias desktop
         shell: pwsh
         run: npm install --prefix desktop --no-audit --no-fund
@@ -74,7 +88,7 @@ jobs:
           Write-Host "Instalador validado: $($inst[0].Name)"
       - uses: actions/upload-artifact@v4
         with:
-          name: ALATUS-Desktop-v0.8.10-TESTE
+          name: ALATUS-Desktop-v0.8.11-TESTE
           path: |
             dist/instalador/ALATUS-Instalador-*.exe
             dist/instalador/latest.yml

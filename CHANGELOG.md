@@ -1,5 +1,14 @@
 # Histórico de alterações | ALATUS Publicador de Fretes
 
+## [0.8.11] - 2026-12-09
+
+### Conexao e seguranca
+- Baileys atualizado de 7.0.0-rc14 para **7.0.2**, incorporando o ACK para notificacoes `<status>` e reparos de seguranca (WhiskeySockets/Baileys#2858).
+- Desconexao 500 registra classificacao sanitizada e tempo de conexao. Nenhuma credencial, conteudo de mensagens ou identificador de destinatario e gravado nesse diagnostico.
+- GitHub Actions valida a versao da biblioteca e a presenca do handler `CB:status` antes de compilar o instalador.
+- A fila, o agendamento, as permissoes e o tratamento de envios incertos permanecem sem modificacoes.
+- Testes simulados nao substituem validacao com a conta no Windows por mais de 70 minutos. A atualizacao nao elimina o risco de restricao por ferramentas nao oficiais.
+
 ## [0.8.10] - 2026-12-01
 
 ### Recuperação de estabilidade
