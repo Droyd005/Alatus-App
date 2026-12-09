@@ -94,12 +94,23 @@ jobs:
             dist/instalador/latest.yml
           if-no-files-found: error
           retention-days: 30
-      - name: Publicar Release estavel no GitHub (somente tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publicar Release se a versao validada ainda nao existir
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = '${{ github.ref_name }}'
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          # A mesma versao nunca deve sobrescrever uma Release ja existente.
+          $known = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE -ne 0) { throw '[REL-07] Falha ao consultar Releases.' }
+          if ($known -contains $tag) {
+            Write-Host "Release $tag ja existe; mantendo a versao publicada."
+            exit 0
+          }
           $inst = @(Get-ChildItem dist/instalador -Filter 'ALATUS-Instalador-*.exe' -File)
-          gh release create $tag $inst[0].FullName 'dist/instalador/latest.yml' --title "ALATUS $tag" --generate-notes --latest
+          if ($inst.Count -ne 1) { throw '[REL-08] Instalador nao encontrado para a Release.' }
+          # --target fixa a tag no commit que acabou de passar nos testes.
+          gh release create $tag $inst[0].FullName 'dist/instalador/latest.yml' --target '${{ github.sha }}' --title "ALATUS $tag" --generate-notes --latest
+          if ($LASTEXITCODE -ne 0) { throw '[REL-09] Publicacao da Release falhou.' }
