@@ -9,7 +9,7 @@ import {WhatsAppBridge} from './src/wa.mjs';
 import {processPublicationQueue} from './src/queue.mjs';
 import {enqueueItem, recoverOutbox, batchSnapshot, clearCompleted, prepareRepeat, REPEATABLE_STATUSES, activeGroupIds} from './src/outbox.mjs';
 import {newSchedule,changeSchedule,scheduleDue,reschedule,pauseSchedule} from './src/scheduler.mjs';
-import {markAttemptAccepted,markConfirmedFailure,pendingRecovery,queueDefinitelyUnsent} from './src/recovery.mjs';
+import {markAttemptAccepted,markConfirmedFailure,queueDefinitelyUnsent} from './src/recovery.mjs';
 
 const appDir=path.dirname(fileURLToPath(import.meta.url));
 const mode=process.env.ALATUS_MODE==='real'?'real':'simulacao';
@@ -32,7 +32,7 @@ let autoSchedule=newSchedule(loadJson(scheduleFile,{}));
 function saveSchedule(){saveJson(scheduleFile,autoSchedule);}
 // Reabrir o aplicativo nunca dispara uma rodada pendente de horario anterior.
 if(autoSchedule.enabled)saveSchedule();
-let scheduleTickActive=false,autoTimer=null,previousAutomaticWasRecovery=false;
+let scheduleTickActive=false,autoTimer=null;
 // Atualizacoes de ACK chegam em rajadas. Persistir uma unica vez por janela evita travar o envio.
 let deliveryWriteTimer=null;
 function persistDeliveryUpdates(urgent=false){
@@ -76,7 +76,7 @@ bridge.onDeliveryUpdate=receipt=>{
    const row=item.results?.find(x=>x.groupId===receipt.groupId&&x.messageId===receipt.messageId);
    if(row)Object.assign(row,{deliveryStatus:result.deliveryStatus,deliveryCode:result.deliveryCode,deliveryAt:result.deliveryAt,confirmationDelayMs:result.confirmationDelayMs});
    if(receipt.deliveryStatus==='falhou' && markConfirmedFailure(item,receipt.groupId,receipt.messageId)){
-    item.error='Falha confirmada: tentativa seletiva agendada para o proximo horario.';
+    item.error='Falha confirmada: registrada, sem lote de recuperacao.';
     audit('recuperacao_pendente',{itemId:item.id,groupId:receipt.groupId});
    }
   }
@@ -123,19 +123,13 @@ function queueOcr(id,force=false){
  pendingOcr.set(id,promise);ocrQueue=promise;
 }
 // Inicia uma rodada manual ou programada usando a mesma protecao contra duplicacao.
-async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}){
+async function startOutboxBatch({repeat=false,automated=false}={}){
  if(busy||startingOutbox)throw fail(409,'Ja existe um envio ativo.');
  startingOutbox=true;
  let ids,knownGroups;
  try{
   if(mode==='real'&&!bridge.publicStatus().connected)throw fail(409,'Conecte o WhatsApp antes de enviar.');
-  if(recovery){
-   knownGroups=await bridge.groups();
-   ids=pendingRecovery(outbox).map(item=>item.id);
-   if(!ids.length)throw fail(422,'Nao ha falhas confirmadas pendentes de recuperacao.');
-   const allowed=new Set(knownGroups.map(g=>g.id));
-   if(ids.some(id=>outbox.find(x=>x.id===id).retryGroupIds.some(g=>!allowed.has(g))))throw fail(409,'Grupo de recuperacao nao disponivel; verificar conexao.');
-  }else if(repeat){
+  if(repeat){
    // Uma carga incerta nao deve impedir a repeticao das outras, ja concluidas.
    const candidates=outbox.filter(item=>REPEATABLE_STATUSES.has(item.status)&&activeGroupIds(item).length>0);
    if(!candidates.length)throw fail(422,'Nenhuma carga concluida disponivel para repeticao segura. Cargas incertas nao serao repetidas.');
@@ -154,7 +148,7 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
   busy=true;cancelActiveJob=false;lastBatchError=null;activeBatchId=randomUUID();
  }finally{startingOutbox=false;}
  const batchId=activeBatchId;
- audit('lote_iniciado',{batchId,items:ids.length,repeat,automated,recovery});
+ audit('lote_iniciado',{batchId,items:ids.length,repeat,automated});
  void (async()=>{
   try{
    knownGroups=knownGroups||await bridge.groups();
@@ -162,8 +156,8 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
    for(const id of ids){
     if(cancelActiveJob||serverShuttingDown)break;
     const item=outbox.find(x=>x.id===id);
-    if(!item||(recovery?!REPEATABLE_STATUSES.has(item.status):item.status!=='pendente'))continue;
-    const targetGroupIds=recovery?[...(item.retryGroupIds||[])]:activeGroupIds(item);
+    if(!item||item.status!=='pendente')continue;
+    const targetGroupIds=activeGroupIds(item);
     // Grupos isolados por erro incerto nao sao incluidos em rodadas futuras.
     // A liberacao exige nova selecao/confirmacao explicita pelo operador.
     if(!targetGroupIds.length)continue;
@@ -177,7 +171,7 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
      origin:item.origin,destination:item.destination,vehicle:item.vehicle,weight:item.weight||'',imageId:image.id,groupIds:targetGroupIds,
      progress:{done:0,total:targetGroupIds.length},results:[]};
     activeJobId=job.id;item.jobId=job.id;addJobs(job);
-    audit('lote_carga_iniciada',{batchId,itemId:item.id,jobId:job.id,groupCount:targetGroupIds.length,automated,recovery});
+    audit('lote_carga_iniciada',{batchId,itemId:item.id,jobId:job.id,groupCount:targetGroupIds.length,automated});
     try{
      const outcome=await processPublicationQueue({job,record:{...item,groupIds:targetGroupIds,imagePath:path.join(DIR.images,image.file)},bridge,
       groupNames,isCancelRequested:()=>cancelActiveJob||serverShuttingDown,
@@ -196,7 +190,7 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
         audit('grupo_isolado_por_recusa',{itemId:item.id,groupId:result.groupId,reason:result.errorKind});
        }
        item.progress={...j.progress};item.results=[...j.results];updateJobs();updateOutbox();
-       audit('envio_lote_grupo',{batchId,itemId:item.id,groupId:result.groupId,status:result.status,elapsedMs:result.elapsedMs,recovery});
+       audit('envio_lote_grupo',{batchId,itemId:item.id,groupId:result.groupId,status:result.status,elapsedMs:result.elapsedMs});
       }
      });
      item.status=outcome.notSubmitted&&!outcome.uncertain?'submetido':job.status;
@@ -205,11 +199,10 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
         (!outcome.uncertain||outcome.canContinue)&&
         activeGroupIds(item).length>0){item.status='parcial_revisao';}
      item.results=[...job.results];item.progress={...job.progress};item.finishedAt=job.finishedAt;
-     if(outcome.notSubmitted&&!outcome.uncertain){queueDefinitelyUnsent(item,job.unsentGroupIds||[]);item.error='Grupos sem envio por desconexao; recuperacao agendada.';}
+     if(outcome.notSubmitted&&!outcome.uncertain){queueDefinitelyUnsent(item,job.unsentGroupIds||[]);item.error='Grupos sem envio por desconexao; sem lote de recuperacao.';}
      item.unsentGroupIds=job.unsentGroupIds||[];
      if(REPEATABLE_STATUSES.has(item.status)){
-      if(recovery)item.recoveryCount=(item.recoveryCount||0)+1;
-      else{item.sendCount=(Number.isInteger(item.sendCount)?item.sendCount:0)+1;item.lastSentAt=job.finishedAt;}
+      item.sendCount=(Number.isInteger(item.sendCount)?item.sendCount:0)+1;item.lastSentAt=job.finishedAt;
      }
      if(!item.retryGroupIds?.length && (item.error?.startsWith('Falha confirmada:')||item.error?.startsWith('Grupos sem envio por desconexao')))delete item.error;
      if(outcome.timedOut){uncertainSendBlock=true;audit('lote_timeout_incertissimo',{batchId,itemId:item.id});}
@@ -236,9 +229,10 @@ async function startOutboxBatch({repeat=false,automated=false,recovery=false}={}
    if(automated){
     if(wasCancelled){autoSchedule=pauseSchedule(autoSchedule,'Desativado pelo operador.');}
     else if(autoSchedule.enabled){
+     // Um intervalo completo depois do termino, inclusive quando houve falha.
+     autoSchedule.nextRunAt=new Date(Date.now()+autoSchedule.intervalMinutes*60_000).toISOString();
      autoSchedule.lastResult=lastBatchError
-      ?'Erro temporario; nova verificacao no proximo horario: '+lastBatchError
-      :recovery?'Reenvio seletivo concluido. Proxima rodada agendada.'
+      ?'Lote encerrado; sem recuperacao adicional. '+lastBatchError
       :'Rodada concluida. Proxima rodada agendada.';
     }
     saveSchedule();
@@ -252,20 +246,14 @@ async function autoScheduleTick(){
  if(scheduleTickActive||serverShuttingDown||!scheduleDue(autoSchedule))return;
  scheduleTickActive=true;
  try{
-  // Horario vencido durante envio espera o lote terminar; executa no proximo tick, nao perde a rodada.
-  if(busy||startingOutbox||activeBatchId){autoSchedule.lastResult='Aguardando rodada ativa terminar; o proximo disparo continuara na sequencia.';return;}
+  // Horario vencido durante envio nunca gera lote acumulado.
+  if(busy||startingOutbox||activeBatchId){autoSchedule.nextRunAt=new Date(Date.now()+autoSchedule.intervalMinutes*60_000).toISOString();autoSchedule.lastResult='Rodada ativa; horario vencido descartado.';saveSchedule();return;}
   autoSchedule=reschedule(autoSchedule,Date.now(),'Verificando fila programada...');saveSchedule();
   if(mode==='real'&&!bridge.publicStatus().connected){autoSchedule.lastResult='Aguardando reconexao do WhatsApp. A programacao continua ativa.';saveSchedule();return;}
   if(!outbox.length){autoSchedule.lastResult='Fila vazia; aguardando cargas.';saveSchedule();return;}
-  const recoverable=pendingRecovery(outbox);
   const pending=outbox.some(x=>x.status==='pendente');
   const repeatable=outbox.some(x=>REPEATABLE_STATUSES.has(x.status)&&activeGroupIds(x).length>0);
-  if(recoverable.length&&!previousAutomaticWasRecovery){
-   const data=await startOutboxBatch({recovery:true,automated:true});
-   previousAutomaticWasRecovery=true;
-   autoSchedule.lastResult=`Reenvio seletivo iniciado: ${data.items} carga(s) com falha confirmada.`;saveSchedule();return;
-  }
-  previousAutomaticWasRecovery=false;
+  // Somente a rodada normal programada, nunca lote seletivo por falha.
   if(!pending&&!repeatable){
    autoSchedule.lastResult='Nenhuma carga segura para disparar. Itens incertos permanecem para revisao; agendamento ligado.';saveSchedule();return;
   }

@@ -17,7 +17,7 @@ test('rollback preserva main e publica restauracao como nova tag atomica',()=>{
 });
 
 test('documenta compatibilidade do updater e preserva historico 0.8.8',()=>{
- assert.equal(packageJson.version,'0.8.11');
+ assert.equal(packageJson.version,'0.8.12');
  assert.match(docs,/nova vers[aã]o/i);
  assert.match(changelog,/\[0\.8\.8\]/);
  assert.match(changelog,/Apagar TODO o hist[oó]rico/i);

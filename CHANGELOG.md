@@ -1,5 +1,12 @@
 # Histórico de alterações | ALATUS Publicador de Fretes
 
+## [0.8.12] - 2026-12-10
+
+- Removido o caminho de lote seletivo de recuperacao. Falhas continuam registradas, sem disparos adicionais.
+- Horarios vencidos durante lote ativo sao descartados. O intervalo seguinte comeca apos o termino da rodada automatica.
+- Preservados os cadastros, a sessao, as permissoes e a protecao contra reenvio de resultados incertos. Nenhuma carga em revisao e liberada automaticamente.
+- Mantido Baileys 7.0.2.
+
 ## [0.8.11] - 2026-12-09
 
 ### Conexao e seguranca
